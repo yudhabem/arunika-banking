@@ -12,4 +12,7 @@ deploy/bersihkan-vm.sh
 deploy/cek-akhir.sh
 deploy/cek-disk*.sh
 deploy/cek-oneagent.sh
-deploy/hapus-lab.sh
+deploy/hapus-*.sh
+
+# Kata sandi yang dibuat deploy/vm-k8s.sh
+*.env

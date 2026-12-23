@@ -1,0 +1,28 @@
+# Kubernetes satu node tanpa load balancer dan tanpa registry. Jangan di-apply langsung: jalankan deploy/vm-k8s.sh,
+# yang membuat kedua file .env dan memasukkan image-nya ke cluster.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: arunika
+resources: [../kubernetes, jaeger.yaml, logs.yaml]
+images:
+  - { name: postgres, newName: arunika/postgres }
+configMapGenerator:
+  - name: addresses
+    behavior: merge
+    literals: [OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318]
+secretGenerator:
+  - { name: database, behavior: replace, envs: [database.env] }
+  - { name: session, behavior: replace, envs: [session.env] }
+patches:
+  - target: { kind: Deployment, name: transfer|bff|backoffice }
+    patch: |-
+      - { op: add, path: /spec/template/spec/volumes, value: [{ name: logs, persistentVolumeClaim: { claimName: logs } }] }
+      - { op: add, path: /spec/template/spec/containers/0/volumeMounts, value: [{ name: logs, mountPath: /logs }] }
+      - op: add
+        path: /spec/template/spec/containers/0/env
+        value: [{ name: LOG_FILE, value: /logs/transaksi.log }, { name: AUDIT_FILE, value: /logs/audit.log }]
+  - target: { kind: Service, name: gateway }
+    patch: |-
+      - { op: replace, path: /spec/type, value: NodePort }
+      - { op: add, path: /spec/ports/0/nodePort, value: 30090 }
+      - { op: add, path: /spec/externalTrafficPolicy, value: Local } # IP asli pengunjung tetap terbaca di audit log

@@ -2,7 +2,7 @@
 # Memasang atau memperbarui Arunika di VM dari arunika-images.tar. Aman dijalankan berulang.
 # Pemakaian: bash deploy/vm.sh [port] [jaeger] [log]
 #   jaeger   : menyalakan tracing beserta tampilannya
-#   log      : folder di VM ini tempat log mentah ditulis (mis. /var/log/arunika),
+#   log      : folder di VM ini tempat log mentah ditulis (bawaan: /var/log/arunika, sama dengan versi Kubernetes),
 #              atau port HTTP collector OTLP di VM ini (mis. 5318). Hanya salah satu yang aktif.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -28,12 +28,14 @@ if [ "${2:-}" = jaeger ] && ! grep -q '^OTEL_EXPORTER_OTLP_ENDPOINT=' .env; then
   printf 'COMPOSE_PROFILES=tracing\nOTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318\nJAEGER_PORT=%s\n' "$ui" >> .env
 fi
 sed -i 's#^\(OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:\)4317$#\14318#' .env # versi lama mengirim lewat gRPC
-if [ -n "${3:-}" ]; then
+log=${3:-}
+grep -qE '^(LOG_DIR|OTEL_EXPORTER_OTLP_LOGS_ENDPOINT)=' .env || log=${log:-/var/log/arunika}
+if [ -n "$log" ]; then
   sed -i '/^OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=/d; /^LOG_DIR=/d' .env
-  case $3 in
-    /*) install -d -o 1001 -m 755 "$3" # UID proses di dalam container
-        echo "LOG_DIR=$3" >> .env ;;
-    *)  echo "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://host.docker.internal:$3" >> .env ;;
+  case $log in
+    /*) install -d -o 1001 -m 755 "$log" # UID proses di dalam container
+        echo "LOG_DIR=$log" >> .env ;;
+    *)  echo "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://host.docker.internal:$log" >> .env ;;
   esac
 fi
 port=$(sed -n 's/^PORT=//p' .env)

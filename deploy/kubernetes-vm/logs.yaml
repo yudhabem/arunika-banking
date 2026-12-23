@@ -1,0 +1,20 @@
+# Folder log di VM, sama dengan versi Docker. Lewat PersistentVolume karena namespace "restricted" melarang hostPath langsung di pod.
+apiVersion: v1
+kind: PersistentVolume
+metadata: { name: arunika-logs }
+spec:
+  capacity: { storage: 1Gi } # tidak dibatasi Kubernetes; aplikasinya sendiri merotasi (sekitar 550 MB per file)
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain # namespace dihapus, log tetap ada
+  storageClassName: ""
+  claimRef: { namespace: arunika, name: logs }
+  hostPath: { path: /var/log/arunika, type: Directory } # dibuat deploy/vm-k8s.sh, milik UID 1001
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: logs }
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ""
+  volumeName: arunika-logs
+  resources: { requests: { storage: 1Gi } }

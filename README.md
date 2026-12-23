@@ -42,7 +42,11 @@ Pakai jendela privat untuk masuk sebagai petugas bersamaan dengan nasabah. Kode 
 Kembalikan ke data awal dengan `docker compose down -v`, lalu jalankan lagi. Untuk mengganti port, kata sandi, atau kunci,
 buat file `.env` berisi `PORT`, `DB_PASSWORD`, `JWT_SECRET` (min. 32 karakter), `DEMO_PASSWORD`.
 
-## Pasang di VM (Linux + Docker, tanpa internet)
+## Pasang di VM (Linux, tanpa internet)
+
+Langkah 1 sama untuk Docker dan Kubernetes. Setelah itu pilih 2A atau 2B.
+
+### 1. Kirim image dan file ke VM
 
 Jalankan dari folder proyek di laptop, ganti `IP-VM`:
 
@@ -52,11 +56,33 @@ docker tag postgres:17 arunika/postgres:17
 docker save -o arunika-images.tar arunika/gateway:2.0 arunika/bff:2.0 arunika/backoffice:2.0 arunika/transfer:2.0 arunika/account:2.0 arunika/notification:2.0 arunika/ledger:2.0 arunika/fraud:2.0 arunika/switch:2.0 arunika/postgres:17 jaegertracing/jaeger:2.23.0
 ssh root@IP-VM "mkdir -p arunika"
 scp -r arunika-images.tar docker-compose.yml deploy root@IP-VM:arunika/
-ssh root@IP-VM "bash arunika/deploy/vm.sh 8090 jaeger"
+```
+
+### 2A. Dengan Docker
+
+Jalankan di VM. Web di port 8090, Jaeger di 16686, log mentah di `/var/log/arunika`:
+
+```bash
+bash arunika/deploy/vm.sh 8090 jaeger /var/log/arunika
 ```
 
 [deploy/vm.sh](deploy/vm.sh) membuat kata sandi acak di `.env` pada pemasangan pertama, menyalakan aplikasi, dan memeriksanya.
-Perintah yang sama dipakai untuk memperbarui; data dan kata sandi tetap. Hilangkan kata `jaeger` bila tidak perlu tracing.
+Perintah yang sama dipakai untuk memperbarui; data dan kata sandi tetap. Hapus dengan `cd arunika && docker compose down` (data tetap ada; tambahkan `-v` untuk ikut menghapus data).
+
+### 2B. Dengan Kubernetes
+
+Untuk cluster satu node dengan containerd, tanpa registry dan tanpa load balancer. Docker di VM hanya dipakai untuk membaca paket image.
+Jalankan di VM. Web di port 30090, Jaeger di 30686, log mentah di `/var/log/arunika` (folder yang sama dengan versi Docker,
+jadi jalankan salah satu saja):
+
+```bash
+docker load -i arunika/arunika-images.tar
+bash arunika/deploy/vm-k8s.sh
+```
+
+[deploy/vm-k8s.sh](deploy/vm-k8s.sh) memasukkan image ke cluster, membuat kata sandi acak di `deploy/kubernetes-vm/session.env`, lalu
+meng-apply [deploy/kubernetes-vm](deploy/kubernetes-vm/kustomization.yaml). Perintah yang sama dipakai untuk memperbarui; data tetap.
+Datanya terpisah dari versi Docker. Hapus dengan `kubectl delete ns arunika` (data ikut terhapus, file log tidak).
 
 ## Alur transaksi
 
@@ -163,7 +189,7 @@ Kode teknis berbentuk `TECH_<ACCOUNT, LEDGER, FRAUD, SWITCH, atau NOTIFICATION>_
 
 Log selalu ada sebagai JSON di `docker compose logs transfer`. Bindplane bisa mengambilnya dengan salah satu cara:
 
-**Lewat file mentah.** `bash deploy/vm.sh 8090 jaeger /var/log/arunika` menulis satu baris JSON per log ke
+**Lewat file mentah.** `deploy/vm.sh` (Docker) dan `deploy/vm-k8s.sh` (Kubernetes) sama-sama menulis satu baris JSON per log ke
 `/var/log/arunika/transaksi.log` (dirotasi tiap 50 MB, paling banyak sekitar 550 MB). Di Bindplane:
 
 1. Source **Filelog** dengan File Path `/var/log/arunika/transaksi.log`.
@@ -194,7 +220,7 @@ ssh root@IP-VM cat /var/log/arunika/transaksi.json | node deploy/baca-log.mjs
 ## Audit log untuk SIEM
 
 Terpisah dari log transaksi: siapa, dari IP mana, melakukan apa, dan hasilnya. Satu baris JSON per kejadian di
-`/var/log/arunika/audit.log` (VM), dan selalu ada di stdout container `bff` dan `backoffice` (Kubernetes/OpenShift).
+`/var/log/arunika/audit.log` (VM, versi Docker maupun Kubernetes), dan selalu ada di stdout container `bff` dan `backoffice`.
 Nama kolom mengikuti Elastic Common Schema. Kata sandi, OTP, dan cookie tidak pernah ditulis.
 
 | `event.action` | Kejadian |
