@@ -1,0 +1,20 @@
+# oc new-project arunika && oc apply -k deploy/openshift
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: arunika
+resources: [../base, route.yaml]
+images: # registry internal OpenShift; sesuaikan bila memakai registry lain
+  - { name: arunika/gateway, newName: image-registry.openshift-image-registry.svc:5000/arunika/gateway }
+  - { name: arunika/bff, newName: image-registry.openshift-image-registry.svc:5000/arunika/bff }
+  - { name: arunika/backoffice, newName: image-registry.openshift-image-registry.svc:5000/arunika/backoffice }
+  - { name: arunika/transfer, newName: image-registry.openshift-image-registry.svc:5000/arunika/transfer }
+  - { name: arunika/account, newName: image-registry.openshift-image-registry.svc:5000/arunika/account }
+  - { name: arunika/notification, newName: image-registry.openshift-image-registry.svc:5000/arunika/notification }
+  - { name: arunika/ledger, newName: image-registry.openshift-image-registry.svc:5000/arunika/ledger }
+  - { name: arunika/fraud, newName: image-registry.openshift-image-registry.svc:5000/arunika/fraud }
+  - { name: arunika/switch, newName: image-registry.openshift-image-registry.svc:5000/arunika/switch }
+patches: # UID dan fsGroup ditentukan OpenShift (SCC restricted-v2), jadi tidak boleh dipatok
+  - target: { kind: StatefulSet, name: postgres }
+    patch: |-
+      - { op: remove, path: /spec/template/spec/securityContext/runAsUser }
+      - { op: remove, path: /spec/template/spec/securityContext/fsGroup }

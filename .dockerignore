@@ -1,0 +1,8 @@
+.git
+**/node_modules
+**/vendor
+**/target
+**/bin
+**/obj
+**/pb
+*.tar

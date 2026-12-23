@@ -1,0 +1,35 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [apps.yaml, postgres.yaml, network.yaml]
+labels: [{ pairs: { app.kubernetes.io/part-of: arunika } }]
+configMapGenerator:
+  - name: init-sql
+    files: [init.sql]
+  - name: addresses
+    literals:
+      - PGHOST=postgres
+      - TRANSFER_URL=http://transfer:8080
+      - ACCOUNT_URL=http://account:8080
+      - NOTIFICATION_URL=http://notification:8080
+      - LEDGER_URL=http://ledger:8080
+      - FRAUD_URL=http://fraud:8080
+      - SWITCH_URL=http://switch:8080
+      - OTEL_EXPORTER_OTLP_ENDPOINT= # mis. http://otel-collector.observability:4318; kosong = tracing mati
+      - OTEL_EXPORTER_OTLP_LOGS_ENDPOINT= # kosong = log hanya ke stdout
+secretGenerator: # NILAI DEMO. Ganti semuanya sebelum dipasang di cluster yang bisa diakses orang lain.
+  - name: database
+    literals: [PGDATABASE=bank, PGUSER=bank, PGPASSWORD=bank-demo-password]
+  - name: session
+    literals: [JWT_SECRET=demo-only-ganti-di-luar-laptop-0123456789, DEMO_PASSWORD=demo123]
+patches: # setara Pod Security "restricted" dan SCC restricted-v2
+  - target: { kind: Deployment }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/automountServiceAccountToken
+        value: false
+      - op: add
+        path: /spec/template/spec/securityContext
+        value: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      - op: add
+        path: /spec/template/spec/containers/0/securityContext
+        value: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }

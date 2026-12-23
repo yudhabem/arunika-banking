@@ -1,0 +1,11 @@
+# kubectl apply -k deploy/kubernetes
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: arunika
+resources: [../base, namespace.yaml]
+# Untuk cluster yang menarik image dari registry, contoh:
+# images: [{ name: arunika/gateway, newName: registry.example.com/arunika/gateway, newTag: "2.0" }]
+patches:
+  - target: { kind: Service, name: gateway }
+    patch: |-
+      - { op: add, path: /spec/type, value: LoadBalancer }

@@ -1,0 +1,15 @@
+node_modules/
+vendor/
+target/
+bin/
+obj/
+.env
+*.tar
+
+# Khusus VM kantor: berisi alamat IP dan nama aplikasi lain di server itu
+deploy/*.cmd
+deploy/bersihkan-vm.sh
+deploy/cek-akhir.sh
+deploy/cek-disk*.sh
+deploy/cek-oneagent.sh
+deploy/hapus-lab.sh

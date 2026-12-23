@@ -1,0 +1,129 @@
+# docker compose up -d --build   →   http://localhost:8080
+name: arunika
+
+x-db: &db
+  PGHOST: postgres
+  PGDATABASE: bank
+  PGUSER: bank
+  PGPASSWORD: ${DB_PASSWORD:-bank-demo-password}
+x-service: &service
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+x-otel: &otel # kosong = mati
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: ${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:-}
+  OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+x-session: &session
+  AUDIT_FILE: ${LOG_DIR:+/logs/audit.log} # kosong = audit hanya ke stdout
+  JWT_SECRET: ${JWT_SECRET:-demo-only-ganti-di-luar-laptop-0123456789}
+
+services:
+  gateway:
+    <<: *service
+    image: arunika/gateway:2.0
+    build: gateway-nginx
+    ports: ["${PORT:-8080}:8080"]
+    depends_on: # restart: NGINX menyimpan IP keduanya saat start, jadi ikut dimulai ulang bila mereka diganti
+      bff: { condition: service_started, restart: true }
+      backoffice: { condition: service_started, restart: true }
+
+  bff:
+    <<: *service
+    image: arunika/bff:2.0
+    build: { context: ., dockerfile: services/bff-node/Dockerfile }
+    environment:
+      <<: *session
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-demo123}
+      TRANSFER_URL: http://transfer:8080
+      ACCOUNT_URL: http://account:8080
+      NOTIFICATION_URL: http://notification:8080
+    volumes: ["${LOG_DIR:-logs}:/logs:z"]
+
+  backoffice:
+    <<: *service
+    image: arunika/backoffice:2.0
+    build: { context: ., dockerfile: services/backoffice-php/Dockerfile }
+    environment:
+      <<: *session
+      TRANSFER_URL: http://transfer:8080
+      LEDGER_URL: http://ledger:8080
+      SWITCH_URL: http://switch:8080
+    volumes: ["${LOG_DIR:-logs}:/logs:z"]
+
+  # ── Go ──
+  transfer:
+    <<: *service
+    image: arunika/transfer:2.0
+    build: { context: ., dockerfile: services/go/Dockerfile, target: transfer }
+    environment:
+      <<: [*db, *otel]
+      ACCOUNT_URL: http://account:8080
+      NOTIFICATION_URL: http://notification:8080
+      FRAUD_URL: http://fraud:8080
+      SWITCH_URL: http://switch:8080
+      LOG_FILE: ${LOG_DIR:+/logs/transaksi.log} # LOG_DIR = folder di mesin host, harus bisa ditulis UID 1001
+    volumes: ["${LOG_DIR:-logs}:/logs:z"]
+    extra_hosts: ["host.docker.internal:host-gateway"] # untuk collector yang terpasang langsung di mesin host
+    depends_on: { postgres: { condition: service_healthy } }
+
+  account:
+    <<: *service
+    image: arunika/account:2.0
+    build: { context: ., dockerfile: services/go/Dockerfile, target: account }
+    environment:
+      <<: *otel
+      LEDGER_URL: http://ledger:8080
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+  notification:
+    <<: *service
+    image: arunika/notification:2.0
+    build: { context: ., dockerfile: services/go/Dockerfile, target: notification }
+    environment:
+      <<: [*db, *otel]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on: { postgres: { condition: service_healthy } }
+
+  ledger:
+    <<: *service
+    image: arunika/ledger:2.0
+    build: { context: ., dockerfile: services/ledger-java/Dockerfile }
+    environment: *db
+    mem_limit: 512m
+    depends_on: { postgres: { condition: service_healthy } }
+
+  fraud:
+    <<: *service
+    image: arunika/fraud:2.0
+    build: { context: ., dockerfile: services/fraud-python/Dockerfile }
+
+  switch:
+    <<: *service
+    image: arunika/switch:2.0
+    build: { context: ., dockerfile: services/switch-dotnet/Dockerfile }
+    environment: *db
+    depends_on: { postgres: { condition: service_healthy } }
+
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:17}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bank
+      POSTGRES_USER: bank
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-bank-demo-password}
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./deploy/base/init.sql:/docker-entrypoint-initdb.d/init.sql:ro,z # z: label SELinux (RHEL)
+    healthcheck: { test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "bank"], interval: 3s, retries: 20 }
+
+  # Opsional, untuk melihat trace. Di .env: COMPOSE_PROFILES=tracing dan OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
+  jaeger: # ponytail: trace hanya di memori, hilang saat restart
+    <<: *service
+    image: jaegertracing/jaeger:2.23.0
+    profiles: [tracing]
+    ports: ["${JAEGER_PORT:-16686}:16686"]
+
+volumes:
+  logs:
+  db:
